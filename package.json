@@ -1,0 +1,13 @@
+{
+  "name": "loyalty-saas",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "landing": "npm run dev --workspace=apps/landing",
+    "dashboard": "npm run dev --workspace=apps/dashboard",
+    "api": "npm run dev --workspace=apps/api"
+  }
+}

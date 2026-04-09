@@ -1,0 +1,168 @@
+// Prisma schema — Loyalty SaaS
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum RedemptionStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+// ---------------------------------------------------------------------------
+// Store — tienda registrada (suscriptor del SaaS)
+// ---------------------------------------------------------------------------
+
+model Store {
+  id                 String             @id @default(cuid())
+  name               String
+  slug               String             @unique
+  email              String             @unique
+  phone              String?
+  logoUrl            String?            // URL pública en Supabase Storage (bucket: store-logos)
+  stripeCustomerId   String?            @unique
+  subscriptionStatus SubscriptionStatus @default(TRIALING)
+  isActive           Boolean            @default(true)
+  authUserId         String?            @unique // FK a auth.users de Supabase
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  program      Program?
+  customers    StoreCustomer[]
+  transactions Transaction[]
+  redemptions  Redemption[]
+
+  @@map("store")
+}
+
+// ---------------------------------------------------------------------------
+// Program — configuración de puntos de una tienda (1:1 con Store)
+// ---------------------------------------------------------------------------
+
+model Program {
+  id                  String   @id @default(cuid())
+  name                String
+  pointsPerPeso       Float    @default(1)   // puntos por cada peso gastado
+  minimumPurchase     Float    @default(0)   // compra mínima para ganar puntos
+  rewardThreshold     Int      @default(100) // puntos necesarios para canjear
+  rewardDescription   String                 // descripción del premio
+  qrCode              String?  @unique        // código QR generado para la tienda
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  storeId String @unique
+  store   Store  @relation(fields: [storeId], references: [id])
+
+  @@map("program")
+}
+
+// ---------------------------------------------------------------------------
+// Customer — cliente final (usuario B2C)
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id         String   @id @default(cuid())
+  name       String
+  phone      String   @unique // número E.164, canal principal (WhatsApp)
+  email      String?  @unique
+  authUserId String?  @unique // FK a auth.users de Supabase
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  stores       StoreCustomer[]
+  transactions Transaction[]
+  redemptions  Redemption[]
+
+  @@map("customer")
+}
+
+// ---------------------------------------------------------------------------
+// StoreCustomer — relación tienda↔cliente con balance de puntos
+// ---------------------------------------------------------------------------
+
+model StoreCustomer {
+  id             String   @id @default(cuid())
+  points         Int      @default(0) // saldo actual
+  totalEarned    Int      @default(0) // puntos acumulados históricamente
+  totalRedeemed  Int      @default(0) // puntos canjeados históricamente
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  storeId    String
+  customerId String
+  store      Store    @relation(fields: [storeId], references: [id])
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  @@unique([storeId, customerId])
+  @@map("store_customer")
+}
+
+// ---------------------------------------------------------------------------
+// Transaction — registro de compras (fuente de puntos)
+// ---------------------------------------------------------------------------
+
+model Transaction {
+  id           String            @id @default(cuid())
+  amount       Decimal           @db.Decimal(10, 2) // monto de la compra en MXN
+  pointsEarned Int
+  status       TransactionStatus @default(COMPLETED)
+  notes        String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  storeId    String
+  customerId String
+  store      Store    @relation(fields: [storeId], references: [id])
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  @@index([storeId])
+  @@index([customerId])
+  @@map("transaction")
+}
+
+// ---------------------------------------------------------------------------
+// Redemption — canjes realizados por el cliente
+// ---------------------------------------------------------------------------
+
+model Redemption {
+  id                String           @id @default(cuid())
+  pointsUsed        Int
+  rewardDescription String           // snapshot de la recompensa al momento del canje
+  status            RedemptionStatus @default(COMPLETED)
+  notes             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  storeId    String
+  customerId String
+  store      Store    @relation(fields: [storeId], references: [id])
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  @@index([storeId])
+  @@index([customerId])
+  @@map("redemption")
+}
